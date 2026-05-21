@@ -18,7 +18,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     final int bestOf;
     switch (mode) {
       case 'basic':
-        bestOf = 1;
+        bestOf = 3;
         break;
       case 'competition':
         bestOf = 3;
@@ -326,7 +326,7 @@ class _ModeCardState extends State<_ModeCard> {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _Pill(label: '1', isLandscape: isLandscape),
+          _Pill(label: '3', isLandscape: isLandscape),
           SizedBox(width: isLandscape ? 6 : 10),
           Text('↔', style: TextStyle(
             color: AppColors.gold.withValues(alpha: 0.85), fontSize: isLandscape ? 18 : 24)),

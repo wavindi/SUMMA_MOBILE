@@ -81,8 +81,29 @@ class _BillboardScreenState extends State<BillboardScreen> {
 
         // SUMMAV3 style: Black team left, Gold team right
         const leftBg = Color(0xFF1A1A1A); // Black team
-        const leftFg = AppColors.text;
-        const rightFg = AppColors.gold;
+
+        final leftSide = 0;
+        final rightSide = 1;
+
+        final leftIsBlack = leftSide == 0;
+        final rightIsBlack = rightSide == 0;
+
+        final leftLabel = leftIsBlack ? s.teamA : s.teamB;
+        final rightLabel = rightIsBlack ? s.teamA : s.teamB;
+
+        final leftPts = leftIsBlack ? ptsA : ptsB;
+        final rightPts = rightIsBlack ? ptsA : ptsB;
+
+        final leftFgColor = leftIsBlack ? AppColors.text : AppColors.gold;
+        final rightFgColor = rightIsBlack ? AppColors.text : AppColors.gold;
+
+        final leftGradient = leftIsBlack
+            ? [leftBg.withValues(alpha: 0.7), Colors.black.withValues(alpha: 0.5)]
+            : [AppColors.gold.withValues(alpha: 0.15), Colors.black.withValues(alpha: 0.5)];
+
+        final rightGradient = rightIsBlack
+            ? [leftBg.withValues(alpha: 0.7), Colors.black.withValues(alpha: 0.5)]
+            : [AppColors.gold.withValues(alpha: 0.15), Colors.black.withValues(alpha: 0.5)];
 
         return Scaffold(
           backgroundColor: Colors.black,
@@ -90,35 +111,43 @@ class _BillboardScreenState extends State<BillboardScreen> {
             // Background
             Positioned.fill(
               child: Image.asset('assets/back.jpg', fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.expand()),
+                errorBuilder: (context, error, stackTrace) => const SizedBox.expand()),
             ),
             Positioned.fill(child: Container(color: Colors.black.withValues(alpha: 0.4))),
 
             Row(children: [
               Expanded(child: _TapHalf(
-                onTapAt: (p) => _scoreAt(0, p, leftFg),
+                onTapAt: (p) => _scoreAt(leftSide, p, leftFgColor),
+                onLongPress: () {
+                  HapticFeedback.mediumImpact();
+                  s.removePoint(leftSide);
+                },
                 child: Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topLeft, end: Alignment.bottomRight,
-                      colors: [leftBg.withValues(alpha: 0.7), Colors.black.withValues(alpha: 0.5)],
+                      colors: leftGradient,
                     ),
                     border: Border(right: BorderSide(color: AppColors.gold.withValues(alpha: 0.3), width: 1)),
                   ),
-                  child: _Half(fg: leftFg, label: s.teamA, isBlack: true, points: ptsA),
+                  child: _Half(fg: leftFgColor, label: leftLabel, isBlack: leftIsBlack, points: leftPts),
                 ),
               )),
               Expanded(child: _TapHalf(
-                onTapAt: (p) => _scoreAt(1, p, rightFg),
+                onTapAt: (p) => _scoreAt(rightSide, p, rightFgColor),
+                onLongPress: () {
+                  HapticFeedback.mediumImpact();
+                  s.removePoint(rightSide);
+                },
                 child: Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topRight, end: Alignment.bottomLeft,
-                      colors: [AppColors.gold.withValues(alpha: 0.15), Colors.black.withValues(alpha: 0.5)],
+                      colors: rightGradient,
                     ),
                     border: Border(left: BorderSide(color: AppColors.bg.withValues(alpha: 0.3), width: 1)),
                   ),
-                  child: _Half(fg: rightFg, label: s.teamB, isBlack: false, points: ptsB, mirror: true),
+                  child: _Half(fg: rightFgColor, label: rightLabel, isBlack: rightIsBlack, points: rightPts, mirror: true),
                 ),
               )),
             ]),
@@ -184,7 +213,8 @@ class _Burst {
 class _TapHalf extends StatelessWidget {
   final Widget child;
   final void Function(Offset) onTapAt;
-  const _TapHalf({required this.child, required this.onTapAt});
+  final VoidCallback? onLongPress;
+  const _TapHalf({required this.child, required this.onTapAt, this.onLongPress});
 
   @override
   Widget build(BuildContext context) {
@@ -193,6 +223,7 @@ class _TapHalf extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTapDown: (d) => down = d.globalPosition,
       onTap: () { if (down != null) onTapAt(down!); },
+      onLongPress: onLongPress,
       child: child,
     );
   }
@@ -233,7 +264,7 @@ class _Half extends StatelessWidget {
             return ClipRect(child: SlideTransition(position: slide, child: FadeTransition(opacity: anim, child: child)));
           },
           layoutBuilder: (current, previous) => Stack(alignment: Alignment.center,
-            children: [...previous, if (current != null) current]),
+            children: [...previous, ?current]),
           child: FittedBox(
             key: ValueKey(points),
             child: Text(points, style: TextStyle(
@@ -289,6 +320,7 @@ class _SetStrip extends StatelessWidget {
       cells.add([state.setsA[i], state.setsB[i]]);
     }
     cells.add([state.gamesA, state.gamesB]);
+
     return Center(child: AnimatedContainer(
       duration: const Duration(milliseconds: 240),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),

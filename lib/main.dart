@@ -13,6 +13,7 @@ import 'screens/privacy_screen.dart';
 import 'screens/scoreboard_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
+import 'screens/wajdi_splash_screen.dart';
 import 'theme/app_theme.dart';
 
 void main() {
@@ -69,7 +70,8 @@ CustomTransitionPage<T> _fadePage<T>(Widget child) {
 final _router = GoRouter(
   initialLocation: '/',
   routes: [
-    GoRoute(path: '/', pageBuilder: (_, s) => _fadePage(const SplashScreen())),
+    GoRoute(path: '/', pageBuilder: (_, s) => _fadePage(const WajdiSplashScreen())),
+    GoRoute(path: '/splash', pageBuilder: (_, s) => _fadePage(const SplashScreen())),
     GoRoute(path: '/setup', pageBuilder: (_, s) => _fadePage(const MatchSetupScreen())),
     GoRoute(
       path: '/pair',

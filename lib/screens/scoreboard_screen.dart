@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -25,12 +27,16 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
   late MatchState _matchState;
   Timer? _clockTimer;
   bool _matchSaved = false;
+  int _lastGamesSum = 0;
+  int _lastSetsSum = 0;
 
   @override
   void initState() {
     super.initState();
     _matchState = MatchState(widget.config);
     _matchState.addListener(_onMatchStateChanged);
+    _lastGamesSum = _matchState.gamesA + _matchState.gamesB;
+    _lastSetsSum = _matchState.setsA.length + _matchState.setsB.length;
 
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeLeft,
@@ -77,7 +83,64 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
     if (_matchState.finished && !_matchSaved) {
       _matchSaved = true;
       _handleMatchFinished();
+    } else if (!_matchState.finished) {
+      final currentGamesSum = _matchState.gamesA + _matchState.gamesB;
+      final currentSetsCount = _matchState.setsA.length + _matchState.setsB.length;
+
+      // Handle reset or undo
+      if (currentSetsCount < _lastSetsSum || (currentSetsCount == _lastSetsSum && currentGamesSum < _lastGamesSum)) {
+        _lastGamesSum = currentGamesSum;
+        _lastSetsSum = currentSetsCount;
+        return;
+      }
+
+      bool shouldSwap = false;
+      if (currentSetsCount > _lastSetsSum) {
+        // Set completed
+        final lastSetIdx = _matchState.setsA.length - 1;
+        if (lastSetIdx >= 0) {
+          final setSum = _matchState.setsA[lastSetIdx] + _matchState.setsB[lastSetIdx];
+          if (setSum % 2 != 0) {
+            shouldSwap = true;
+          }
+        }
+      } else if (currentGamesSum != _lastGamesSum) {
+        // Normal game completed
+        if (currentGamesSum % 2 != 0) {
+          shouldSwap = true;
+        }
+      }
+
+      if (shouldSwap) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            HapticFeedback.mediumImpact();
+            _showChangingSidesOverlay();
+          }
+        });
+      }
+
+      _lastGamesSum = currentGamesSum;
+      _lastSetsSum = currentSetsCount;
     }
+  }
+
+  void _showChangingSidesOverlay() {
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.75),
+      transitionDuration: const Duration(milliseconds: 400),
+      pageBuilder: (ctx, anim1, anim2) => FadeTransition(
+        opacity: anim1,
+        child: _ChangingSidesOverlay(
+          state: _matchState,
+          onDismiss: () {
+            Navigator.of(ctx).pop();
+          },
+        ),
+      ),
+    );
   }
 
   void _handleMatchFinished() async {
@@ -91,7 +154,7 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
       context: context,
       barrierDismissible: false,
       barrierColor: Colors.black.withValues(alpha: 0.92),
-      pageBuilder: (ctx, _, __) => _WinnerOverlay(
+      pageBuilder: (ctx, _, _) => _WinnerOverlay(
         state: _matchState,
         onDone: () {
           Navigator.of(ctx).pop();
@@ -99,7 +162,7 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
         },
         onNewMatch: () {
           Navigator.of(ctx).pop();
-          if (mounted) context.go('/setup');
+          if (mounted) context.go('/');
         },
       ),
     );
@@ -120,6 +183,11 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
       value: _matchState,
       builder: (context, _) {
         final state = context.watch<MatchState>();
+        final leftSide = 0;
+        final rightSide = 1;
+        final topSide = 0;
+        final bottomSide = 1;
+
         return PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) async {
@@ -136,7 +204,7 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
                   child: Image.asset(
                     'assets/back.jpg',
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const SizedBox.expand(),
+                    errorBuilder: (context, error, stackTrace) => const SizedBox.expand(),
                   ),
                 ),
                 // Dark overlay
@@ -154,42 +222,42 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
                         children: [
                           if (isLandscape)
                             Row(children: [
-                              // Black Team (left)
+                              // Left Team
                               Expanded(
                                 child: _TeamHalf(
                                   state: state,
-                                  side: 0,
-                                  isTop: true,
+                                  side: leftSide,
+                                  isTop: leftSide == 0,
                                   isLandscape: true,
                                 ),
                               ),
-                              // Yellow Team (right)
+                              // Right Team
                               Expanded(
                                 child: _TeamHalf(
                                   state: state,
-                                  side: 1,
-                                  isTop: false,
+                                  side: rightSide,
+                                  isTop: rightSide == 0,
                                   isLandscape: true,
                                 ),
                               ),
                             ])
                           else
                             Column(children: [
-                              // Black Team (top)
+                              // Top Team
                               Expanded(
                                 child: _TeamHalf(
                                   state: state,
-                                  side: 0,
-                                  isTop: true,
+                                  side: topSide,
+                                  isTop: topSide == 0,
                                   isLandscape: false,
                                 ),
                               ),
-                              // Yellow Team (bottom)
+                              // Bottom Team
                               Expanded(
                                 child: _TeamHalf(
                                   state: state,
-                                  side: 1,
-                                  isTop: false,
+                                  side: bottomSide,
+                                  isTop: bottomSide == 0,
                                   isLandscape: false,
                                 ),
                               ),
@@ -226,7 +294,6 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
                       // Action bar (bottom in portrait)
                       _ActionBar(
                         state: state,
-                        onSwapSides: () {},
                       ),
                     ],
                   ]),
@@ -457,7 +524,7 @@ class _GoldHeader extends StatelessWidget {
                   ),
                   child: ClipOval(
                     child: Image.asset('assets/logo.png', fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Center(
+                      errorBuilder: (context, error, stackTrace) => Center(
                         child: Text('S', style: TextStyle(fontFamily: 'Anton', color: Colors.black, fontSize: isLandscape ? 12 : 16)),
                       )),
                   ),
@@ -525,6 +592,10 @@ class _TeamHalfState extends State<_TeamHalf> {
 
     return GestureDetector(
       onTap: _onScore,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        widget.state.removePoint(widget.side);
+      },
       child: Container(
         decoration: BoxDecoration(
           gradient: _isBlackTeam
@@ -815,6 +886,9 @@ class _SetsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final leftSets = state.setsWonA;
+    final rightSets = state.setsWonB;
+
     return Container(
       width: isLandscape ? 130 : null,
       margin: isLandscape ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 80, vertical: 8),
@@ -835,14 +909,14 @@ class _SetsPanel extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('${state.setsWonA}', style: TextStyle(
+              Text('$leftSets', style: TextStyle(
                 fontFamily: 'Anton', color: AppColors.red, fontSize: isLandscape ? 32 : 36, fontStyle: FontStyle.italic)),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: isLandscape ? 6 : 8),
                 child: Text(':', style: TextStyle(
                   fontFamily: 'Anton', color: AppColors.red, fontSize: isLandscape ? 24 : 28, fontStyle: FontStyle.italic)),
               ),
-              Text('${state.setsWonB}', style: TextStyle(
+              Text('$rightSets', style: TextStyle(
                 fontFamily: 'Anton', color: AppColors.red, fontSize: isLandscape ? 32 : 36, fontStyle: FontStyle.italic)),
             ],
           ),
@@ -856,8 +930,7 @@ class _SetsPanel extends StatelessWidget {
 
 class _ActionBar extends StatelessWidget {
   final MatchState state;
-  final VoidCallback onSwapSides;
-  const _ActionBar({required this.state, required this.onSwapSides});
+  const _ActionBar({required this.state});
 
   @override
   Widget build(BuildContext context) {
@@ -959,7 +1032,7 @@ class _FloaterState extends State<_Floater> with SingleTickerProviderStateMixin 
   void dispose() { _c.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(animation: _c, builder: (_, __) {
+    return AnimatedBuilder(animation: _c, builder: (_, _) {
       final t = _c.value;
       return Opacity(
         opacity: (1 - t).clamp(0, 1),
@@ -1255,6 +1328,335 @@ class _StatBox extends StatelessWidget {
           SizedBox(height: isLandscape ? 2 : 4),
           Text(value, style: TextStyle(
             fontFamily: 'Anton', color: AppColors.text, fontSize: isLandscape ? 14 : 20, fontStyle: FontStyle.italic)),
+        ],
+      ),
+    );
+  }
+}
+
+
+// ─── Changing Sides Overlay ───────────────────────────────────────────────
+
+class _ChangingSidesOverlay extends StatefulWidget {
+  final MatchState state;
+  final VoidCallback onDismiss;
+
+  const _ChangingSidesOverlay({
+    required this.state,
+    required this.onDismiss,
+  });
+
+  @override
+  State<_ChangingSidesOverlay> createState() => _ChangingSidesOverlayState();
+}
+
+class _ChangingSidesOverlayState extends State<_ChangingSidesOverlay> with TickerProviderStateMixin {
+  int _secondsRemaining = 90;
+  Timer? _timer;
+  late final AnimationController _arrowController;
+
+  @override
+  void initState() {
+    super.initState();
+    _arrowController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    )..repeat();
+
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_secondsRemaining > 1) {
+        if (mounted) {
+          setState(() {
+            _secondsRemaining--;
+          });
+        }
+      } else {
+        _timer?.cancel();
+        widget.onDismiss();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _arrowController.dispose();
+    super.dispose();
+  }
+
+  String _formatTime(int sec) {
+    final m = (sec ~/ 60).toString();
+    final s = (sec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+
+    final teamLeftName = widget.state.teamName(0);
+    final teamRightName = widget.state.teamName(1);
+    
+    final isLeftBlack = true;
+    final isRightBlack = false;
+
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Container(
+          width: double.infinity,
+          height: double.infinity,
+          color: Colors.black.withValues(alpha: 0.65),
+          child: SafeArea(
+            child: Stack(
+              children: [
+                Center(
+                  child: SingleChildScrollView(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: isLandscape ? 32 : 16, vertical: 16),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'CHANGING SIDES',
+                            style: TextStyle(
+                              fontFamily: 'Anton',
+                              color: AppColors.gold,
+                              fontSize: isLandscape ? 28 : 40,
+                              fontStyle: FontStyle.italic,
+                              letterSpacing: 4,
+                              shadows: [
+                                Shadow(
+                                  color: AppColors.gold.withValues(alpha: 0.4),
+                                  blurRadius: 10,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'REST PERIOD',
+                            style: TextStyle(
+                              fontFamily: 'Anton',
+                              color: AppColors.muted,
+                              fontSize: isLandscape ? 12 : 16,
+                              fontStyle: FontStyle.italic,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                          SizedBox(height: isLandscape ? 20 : 40),
+
+                          // Countdown timer with circular progress
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: isLandscape ? 120 : 180,
+                                height: isLandscape ? 120 : 180,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.gold.withValues(alpha: 0.1),
+                                      blurRadius: 40,
+                                      spreadRadius: 10,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              SizedBox(
+                                width: isLandscape ? 120 : 180,
+                                height: isLandscape ? 120 : 180,
+                                child: CircularProgressIndicator(
+                                  value: _secondsRemaining / 90,
+                                  strokeWidth: isLandscape ? 6 : 8,
+                                  backgroundColor: Colors.white10,
+                                  color: AppColors.gold,
+                                ),
+                              ),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _formatTime(_secondsRemaining),
+                                    style: TextStyle(
+                                      fontFamily: 'Anton',
+                                      color: AppColors.text,
+                                      fontSize: isLandscape ? 32 : 48,
+                                      fontStyle: FontStyle.italic,
+                                      height: 1,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'REMAINING',
+                                    style: TextStyle(
+                                      fontFamily: 'Anton',
+                                      color: AppColors.muted,
+                                      fontSize: isLandscape ? 8 : 10,
+                                      fontStyle: FontStyle.italic,
+                                      letterSpacing: 1,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: isLandscape ? 24 : 48),
+
+                          // Swapping visual cards
+                          _buildSwapVisualizer(
+                            context,
+                            teamLeftName,
+                            teamRightName,
+                            isLeftBlack,
+                            isRightBlack,
+                            isLandscape,
+                          ),
+                          SizedBox(height: isLandscape ? 20 : 40),
+
+                          // Skip / Resume Play button
+                          SizedBox(
+                            width: isLandscape ? 200 : 250,
+                            height: isLandscape ? 45 : 54,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [AppColors.gold, AppColors.goldDark],
+                                ),
+                                borderRadius: BorderRadius.circular(27),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.gold.withValues(alpha: 0.3),
+                                    blurRadius: 15,
+                                    offset: const Offset(0, 5),
+                                  ),
+                                ],
+                              ),
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  foregroundColor: Colors.black,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(27),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  HapticFeedback.mediumImpact();
+                                  widget.onDismiss();
+                                },
+                                icon: const Icon(Icons.play_arrow_rounded, color: Colors.black),
+                                label: const Text(
+                                  'RESUME PLAY',
+                                  style: TextStyle(
+                                    fontFamily: 'Anton',
+                                    fontSize: 16,
+                                    fontStyle: FontStyle.italic,
+                                    letterSpacing: 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSwapVisualizer(
+    BuildContext context,
+    String leftName,
+    String rightName,
+    bool isLeftBlack,
+    bool isRightBlack,
+    bool isLandscape,
+  ) {
+    final leftBg = isLeftBlack
+        ? const Color(0xFF1E1E1E).withValues(alpha: 0.8)
+        : AppColors.gold.withValues(alpha: 0.15);
+    final leftBorder = isLeftBlack
+        ? Colors.white24
+        : AppColors.gold.withValues(alpha: 0.5);
+    final leftText = isLeftBlack ? AppColors.text : AppColors.gold;
+
+    final rightBg = isRightBlack
+        ? const Color(0xFF1E1E1E).withValues(alpha: 0.8)
+        : AppColors.gold.withValues(alpha: 0.15);
+    final rightBorder = isRightBlack
+        ? Colors.white24
+        : AppColors.gold.withValues(alpha: 0.5);
+    final rightText = isRightBlack ? AppColors.text : AppColors.gold;
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: isLandscape ? 8 : 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: leftBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: leftBorder),
+            ),
+            child: Text(
+              leftName.toUpperCase(),
+              style: TextStyle(
+                fontFamily: 'Anton',
+                color: leftText,
+                fontSize: isLandscape ? 12 : 16,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: AnimatedBuilder(
+              animation: _arrowController,
+              builder: (context, child) {
+                final dx = 10 * math.sin(_arrowController.value * 2 * math.pi);
+                return Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: Icon(
+                    Icons.swap_horiz_rounded,
+                    color: AppColors.gold,
+                    size: isLandscape ? 24 : 32,
+                  ),
+                );
+              },
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: rightBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: rightBorder),
+            ),
+            child: Text(
+              rightName.toUpperCase(),
+              style: TextStyle(
+                fontFamily: 'Anton',
+                color: rightText,
+                fontSize: isLandscape ? 12 : 16,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
         ],
       ),
     );

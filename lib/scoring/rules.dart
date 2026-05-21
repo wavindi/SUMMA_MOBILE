@@ -17,6 +17,7 @@ class MatchState extends ChangeNotifier {
   bool finished = false;
   int? winner;
   int serving = 0; // 0 = team A, 1 = team B
+  bool swappedSides = false;
 
   late String teamA = config.teamA;
   late String teamB = config.teamB;
@@ -42,13 +43,18 @@ class MatchState extends ChangeNotifier {
   }
 
   void swapServe() { serving = 1 - serving; notifyListeners(); }
+  void toggleSides() { swappedSides = !swappedSides; notifyListeners(); }
 
   String teamName(int side) => side == 0 ? teamA : teamB;
 
   void renameTeam(int side, String name) {
     final n = name.trim();
     if (n.isEmpty) return;
-    if (side == 0) teamA = n; else teamB = n;
+    if (side == 0) {
+      teamA = n;
+    } else {
+      teamB = n;
+    }
     notifyListeners();
   }
 
@@ -101,8 +107,26 @@ class MatchState extends ChangeNotifier {
 
   void scorePoint(int side) {
     if (finished) return;
-    if (side == 0) pointsA++; else pointsB++;
+    if (side == 0) {
+      pointsA++;
+    } else {
+      pointsB++;
+    }
     _resolveGame();
+    notifyListeners();
+  }
+
+  void removePoint(int side) {
+    if (finished) return;
+    if (side == 0) {
+      if (pointsA > 0) {
+        pointsA--;
+      }
+    } else {
+      if (pointsB > 0) {
+        pointsB--;
+      }
+    }
     notifyListeners();
   }
 
